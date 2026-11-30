@@ -207,7 +207,7 @@ SubQ 是唯一的决策模型，不拆成多个独立 Judge/Evaluate/Verify 模�
 ## 10. 关键未决技术验证
 
 1. 1.4.5 插件 Runner 能否在微信适配器路径稳定识别单聊/群聊、用户 ID 和 session ID。
-2. 哪个 Hook 最适合在主模型调用前拦截/注入，是否能安全暂缓/取消 Replyer；若 Hook 不支持可靠中止，首版将 SubQ 限为上下文选择/状态建议，不做静默拦截。
+2. [P1-05 已核验](../validation/P1-05_REPLYER_PREFLIGHT.md)：Replyer 前置 blocking Hook 能取消本次生成，但向 Planner 返回失败，不提供可靠的暂缓与恢复协议。首版 SubQ 限于上下文选择或状态建议，不得用 abort、长时间阻塞或自行重放实现静默拦截；明确请求照常交给 Replyer。
 3. MaiBot 1.4.5 当前公开 SDK/Host 是否提供稳定的 A-Memorix 写入/查询接口。未验证前只在插件本地保存静默候选，不直接写 SQL，也不依赖未公开 WebUI endpoint。
 4. 微信只作为普通私聊对话入口；插件不要求用户使用管理命令或消息卡片。
 5. SubQ 独立 Provider 的协议兼容性、价格、上下文窗口、结构化输出能力、并发、凭据注入和超时需按所选服务实测，并据实设独立预算。

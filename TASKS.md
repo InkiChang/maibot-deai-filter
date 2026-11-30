@@ -28,7 +28,7 @@
 - [x] **P1-02** **完成（2026-11-19，隔离真实Runner）**：基于MaiBot `1.4.5`真实 `PluginRunner`/`PluginLoader`验证`create_plugin`、on_load/config更新、禁用/启用、卸载/recover幂等、on_load异常清理与旧实例回滚、修复后reload及shutdown任务清理；生命周期与Hook隔离E2E、完整138项离线测试通过。测试用RPC Stub，不覆盖生产IPC断连或真实微信事件竞争；生产容器状态前后不变。详见 [`docs/validation/P1-02_LIFECYCLE_VALIDATION.md`](docs/validation/P1-02_LIFECYCLE_VALIDATION.md)。
 - [ ] **P1-03** **部分完成（2026-11-19）**：生产微信私聊入站元数据聚合确认39条均有非空 `platform`、`account_id`、`message_id`、`user_id`、`session_id`，并与会话表关联；未读取正文或导出标识值。当前微信适配器只支持私聊，不能据此确认真实群聊事件；也尚无脱敏的完整Hook运行时事件快照，故保持未勾选。字段来源、统计与边界见 [`docs/validation/P1-03_WECHAT_EVENT_SCHEMA.md`](docs/validation/P1-03_WECHAT_EVENT_SCHEMA.md) 和 [`docs/validation/P1-03_WECHAT_METADATA_EVIDENCE.json`](docs/validation/P1-03_WECHAT_METADATA_EVIDENCE.json)。
 - [x] **P1-04** **完成（2026-11-20，真实宿主隔离验证）**：MaiBot v1.4.5 固定源码、SDK 2.23.0 的 11 组检查通过，覆盖真实断句→插件过滤→合并、处理器排序、参数替换、四字段采纳和错误分层。处理器 SKIP 不等于非法段能回退。使用合成 Supervisor，不测生产 IPC、微信输出或延迟；临时资源已清理，生产状态前后一致。见[夹具及验证记录](docs/validation/P1-04_REPLY_HOOK_VALIDATION.md)。
-- [ ] **P1-05** 核实 Replyer 前置 Hook 是否能安全中止/延迟；不支持则禁止静默拦截设计。
+- [x] **P1-05** **完成（2026-11-30，固定版本宿主隔离验证）**：两个 Replyer 前置 Hook 共 12 个场景通过。blocking abort 可取消本次生成，返回 `plugin_aborted`，不是持久暂缓；未知 `defer` 继续。首版禁止静默拦截或以超时、挂起、重放实现延迟回复。见[验证记录](docs/validation/P1-05_REPLYER_PREFLIGHT.md)。
 - [ ] **P1-06** 实现本人私聊身份硬校验；群聊、非本人、未知事件在最前入口拒绝。
 - [ ] **P1-07** 自动测试拒绝事件零状态读取、零上下文注入、零模型调用。
 - [ ] **P1-08** 检查脱敏微信 Prompt 快照，确认注入对象、顺序及 token 增量，无跨会话内容。
