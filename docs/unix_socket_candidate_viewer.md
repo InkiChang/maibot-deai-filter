@@ -214,9 +214,9 @@ sudo docker exec --user <unauthorized-uid>:<unauthorized-gid> <container> <conta
 ### 启动条件和配置
 
 服务端随插件生命周期运行；不在消息Hook中等待IPC。需要同时满足：
-`memory_capture.enabled=true`、有效非空模型任务名/会话白名单、抽取worker已启动、
+`memory_capture.enabled=true`、有效模型任务名、明确的 `owner_account_id` / `owner_user_id` 和唯一一个授权会话、抽取 worker 已启动、
 `memory_viewer.enabled=true`、至少一个明确允许的peer UID/主GID。任何一项不满足都不启动。
-查看范围直接继承服务端的 `memory_capture.allowed_targets`，客户端不能传 owner/session。
+查看范围来自启动时验证的唯一绑定会话，客户端不能传 owner/session。切换账号、本人用户或会话会清空旧的内存候选；旧版只填 `allowed_targets` 的配置不再启动。
 查看器启动失败保持关闭，不让该错误中断消息插件加载。
 
 仓库示例保持关闭：

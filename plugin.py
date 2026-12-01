@@ -22,7 +22,7 @@ from maibot_sdk import HookHandler, MaiBotPlugin
 from maibot_sdk.types import ErrorPolicy, HookMode, HookOrder
 
 from deai import DeAiOptions, contains_code_markup, deai_text, dedupe_paragraphs
-from capture_message import private_text_envelope
+from capture_message import OwnerBinding, private_text_envelope
 from memory_capture import MemoryCaptureQueue
 from memory_store import MemoryStore, OwnerScope
 from candidate_viewer import CandidateViewer
@@ -61,6 +61,7 @@ class DeAiFilterPlugin(MaiBotPlugin):
     def __init__(self):
         super().__init__()
         self._capture_store = MemoryStore(max_items=500)
+        self._capture_binding: OwnerBinding | None = None
         self._capture_queue = None
         self._capture_worker = None
         self._candidate_viewer: CandidateViewer | None = None
@@ -76,10 +77,15 @@ class DeAiFilterPlugin(MaiBotPlugin):
 
     def _start_capture_worker(self) -> None:
         cfg = self._capture_config()
-        targets = cfg.get("allowed_targets", [])
+        binding = OwnerBinding.from_config(cfg) if cfg.get("enabled") is True else None
+        if binding != self._capture_binding:
+            # The viewer selects by session. Never expose old candidates after
+            # rebinding an account/owner, even when the session string is reused.
+            self._capture_store.close()
+            self._capture_store = MemoryStore(max_items=500)
+            self._capture_binding = binding
         task_name = cfg.get("model_task_name", "")
-        if (cfg.get("enabled") is not True or not isinstance(targets, list)
-                or not targets or not isinstance(task_name, str) or not task_name.strip()):
+        if binding is None or not isinstance(task_name, str) or not task_name.strip():
             return
         self._capture_queue = MemoryCaptureQueue(
             self._capture_store, self._extract_memory_candidates,
@@ -97,11 +103,10 @@ class DeAiFilterPlugin(MaiBotPlugin):
         return part if isinstance(part, dict) else {}
 
     async def _start_candidate_viewer(self) -> None:
-        capture = self._capture_config()
+        binding = self._capture_binding
         viewer = self._viewer_config()
-        targets = capture.get("allowed_targets", [])
         if (self._candidate_viewer is not None or self._capture_worker is None
-                or capture.get("enabled") is not True or not isinstance(targets, list) or not targets
+                or binding is None
                 or viewer.get("enabled") is not True
                 or not isinstance(viewer.get("socket_path"), str)
                 or not viewer.get("socket_path")
@@ -112,7 +117,7 @@ class DeAiFilterPlugin(MaiBotPlugin):
         try:
             candidate_viewer = CandidateViewer(
                 self._capture_store, viewer["socket_path"],
-                allowed_sessions=targets,
+                allowed_sessions=[binding.session_id],
                 allowed_uids=viewer["allowed_uids"],
                 allowed_gids=viewer["allowed_gids"],
                 socket_gid=viewer.get("socket_gid"),
@@ -182,17 +187,16 @@ class DeAiFilterPlugin(MaiBotPlugin):
     async def capture_private_message(self, message=None, **kwargs):
         del kwargs
         queue = self._capture_queue
-        if queue is None:
+        binding = self._capture_binding
+        if queue is None or binding is None:
             return
-        envelope = private_text_envelope(message)
+        cfg = self._capture_config()
+        if cfg.get("enabled") is not True or OwnerBinding.from_config(cfg) != binding:
+            return
+        envelope = private_text_envelope(message, binding)
         if envelope is None:
             return
         platform, user_id, session_id, message_id, text = envelope
-        cfg = self._capture_config()
-        allowed = cfg.get("allowed_targets", [])
-        if (cfg.get("enabled") is not True or not isinstance(allowed, list)
-                or session_id not in allowed):
-            return
         scope = OwnerScope(owner_id=f"{platform}:{user_id}", session_id=session_id)
         queue.enqueue(scope, message_id, text)
 

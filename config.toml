@@ -42,11 +42,13 @@ bot_names = []
 extra_phrases = []
 
 [memory_capture]
-# 后台候选抽取默认关闭；启用前需显式填写 MaiBot 真实 session_id 白名单
-# 仅平台消息中 group_info 为 null、文本类型私聊、完全匹配白名单才会入队
+# 固定 weixin_clawbot；仅在受控部署配置中绑定一个账号、本人用户及唯一会话。
+# 缺项、多会话或只有旧会话白名单均不启动。真实标识不要写入公开仓库。
 # 候选只存插件进程内存且为待审；不写盘，不接 A-Memorix
 enabled = false
 model_task_name = ""
+owner_account_id = ""
+owner_user_id = ""
 allowed_targets = []
 max_queue = 32
 

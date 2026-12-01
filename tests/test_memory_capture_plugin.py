@@ -10,7 +10,8 @@ import test_plugin  # installs the minimal SDK stub and imports plugin.py
 class MemoryCapturePluginTests(unittest.IsolatedAsyncioTestCase):
     def message(self, **changes):
         msg = {
-            "platform": "wx",
+            "platform": "weixin_clawbot",
+            "account_id": "test-account",
             "session_id": "wx:owner-1:private",
             "message_id": "m-1",
             "group_info": None,
@@ -26,6 +27,8 @@ class MemoryCapturePluginTests(unittest.IsolatedAsyncioTestCase):
             "memory_capture": {
                 "enabled": enabled,
                 "model_task_name": "memory_extract",
+                "owner_account_id": "test-account",
+                "owner_user_id": "owner-1",
                 "allowed_targets": ["wx:owner-1:private"],
                 "max_queue": 2,
             },
@@ -68,18 +71,55 @@ class MemoryCapturePluginTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(inst._capture_queue.queue.qsize(), 0)
         await inst.on_unload()
 
-    async def test_capture_scopes_are_isolated_by_platform_and_user(self):
+    async def test_invalid_identity_rejected_before_reading_body(self):
+        class UnreadBody(dict):
+            def get(self, key, *args):
+                if key == "raw_message":
+                    raise AssertionError("read body of unauthorized event")
+                return super().get(key, *args)
         inst = self.plugin()
-        inst.config["memory_capture"]["allowed_targets"].append("wx:owner-2:private")
         inst._start_capture_worker()
-        await inst.capture_private_message(self.message())
-        second = self.message(message_id="m-2", session_id="wx:owner-2:private")
-        second["message_info"]["user_info"]["user_id"] = "owner-2"
-        await inst.capture_private_message(second)
-        rows = list(inst._capture_queue.queue._queue)
-        self.assertEqual(rows[0][0].owner_id, "wx:owner-1")
-        self.assertEqual(rows[1][0].owner_id, "wx:owner-2")
-        await inst.on_unload()
+        try:
+            for changes in ({"platform": "other"}, {"account_id": "other"}, {"session_id": "other"},
+                            {"account_id": None}, {"message_id": ""}, {"group_id": "g"},
+                            {"is_group": True}, {"is_private": False}, {"is_picture": True},
+                            {"message_info": {"group_info": None, "user_info": {"user_id": "other"}}},
+                            {"message_info": {"user_info": {"user_id": "owner-1"}}},
+                            {"message_info": {"user_info": {"user_id": "owner-1"}, "group_info": {}}}):
+                with self.subTest(changes=changes):
+                    await inst.capture_private_message(UnreadBody(self.message(**changes)))
+                    self.assertTrue(inst._capture_queue.queue.empty())
+        finally:
+            await inst.on_unload()
+
+    async def test_incomplete_or_multi_session_binding_never_starts_worker(self):
+        for changes in ({"owner_account_id": ""}, {"owner_user_id": None},
+                        {"owner_user_id": " owner-1"}, {"allowed_targets": ["a", "b"]},
+                        {"allowed_targets": "s"}):
+            with self.subTest(changes=changes):
+                inst = self.plugin()
+                inst.config["memory_capture"].update(changes)
+                await inst.on_load()
+                self.assertIsNone(inst._capture_queue)
+                self.assertIsNone(inst._capture_worker)
+                self.assertIsNone(inst._candidate_viewer)
+                await inst.on_unload()
+
+    async def test_rebinding_same_session_drops_previous_candidates(self):
+        inst = self.plugin()
+        inst.ctx = SimpleNamespace(llm=SimpleNamespace(generate=self.fake_generate))
+        await inst.on_load()
+        try:
+            await inst.capture_private_message(self.message())
+            await asyncio.wait_for(inst._capture_queue.queue.join(), 1)
+            self.assertEqual(inst._capture_store.count(), 1)
+            inst.config["memory_capture"]["owner_account_id"] = "other-account"
+            await inst.on_config_update("self", {}, "next")
+            self.assertEqual(inst._capture_store.count(), 0)
+            await inst.capture_private_message(self.message())
+            self.assertTrue(inst._capture_queue.queue.empty())
+        finally:
+            await inst.on_unload()
 
     async def test_queue_is_bounded_and_drops_overflow(self):
         inst = self.plugin()

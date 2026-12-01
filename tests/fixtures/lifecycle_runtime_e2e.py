@@ -59,6 +59,7 @@ def configure(enabled=True):
         '[plugin]\nenabled = ' + str(enabled).lower() + '\nconfig_version = "1.0.0"\n'
         '[deai]\nenabled = true\n'
         '[memory_capture]\nenabled = true\nmodel_task_name = "synthetic-no-call"\n'
+        'owner_account_id = "synthetic-account"\nowner_user_id = "synthetic-owner"\n'
         'allowed_targets = ["synthetic-session"]\nmax_queue = 4\n'
         '[memory_viewer]\nenabled = false\n', encoding='utf-8')
 

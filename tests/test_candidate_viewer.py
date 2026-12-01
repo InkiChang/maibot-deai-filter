@@ -123,7 +123,8 @@ class ViewerPluginTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_lifecycle_load_update_unload(self):
         inst = test_plugin.mod.DeAiFilterPlugin()
-        inst.config = {"memory_capture": {"enabled": True, "model_task_name": "task", "allowed_targets": ["s"]},
+        inst.config = {"memory_capture": {"enabled": True, "model_task_name": "task", "allowed_targets": ["s"],
+                                          "owner_account_id": "account", "owner_user_id": "owner"},
                        "memory_viewer": {"enabled": True, "socket_path": str(Path(tempfile.gettempdir()) / "x"), "allowed_uids": [1000], "allowed_gids": []}}
         fake = Mock(start=AsyncMock(), stop=AsyncMock())
         with patch("plugin.CandidateViewer", return_value=fake):
@@ -138,7 +139,8 @@ class ViewerPluginTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_start_failure_leaves_capture_worker_operational(self):
         inst = test_plugin.mod.DeAiFilterPlugin()
-        inst.config = {"memory_capture": {"enabled": True, "model_task_name": "task", "allowed_targets": ["s"]},
+        inst.config = {"memory_capture": {"enabled": True, "model_task_name": "task", "allowed_targets": ["s"],
+                                          "owner_account_id": "account", "owner_user_id": "owner"},
                        "memory_viewer": {"enabled": True, "socket_path": str(Path(tempfile.gettempdir()) / "x"), "allowed_uids": [1000], "allowed_gids": []}}
         fake = Mock(start=AsyncMock(side_effect=RuntimeError("failure")))
         with patch("plugin.CandidateViewer", return_value=fake):
