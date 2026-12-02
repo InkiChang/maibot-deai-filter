@@ -30,11 +30,17 @@ python -m unittest discover -s tests
 
 如果工作区不是干净状态，先区分已有用户改动，不要覆盖或重置。
 
+### 节点推送门槛
+
+每个任务节点完成后，在本地对最终差异做一次独立代码审查，覆盖实现、回归、隐私和文档。逐项记录问题，修复后重跑相关测试、完整离线套件和 `git diff --check`，再复审实际待推送的版本。未完成审查、问题未修复或复审未通过，一律不推送；推送后核对本地 HEAD、远端 main 与对应 CI。测试通过或推送后的 CI 成功不能代替推送前审查。
+
+若节点已误推，说明事实，不重写远端历史；将修正作为新提交走上述门槛。复审后若再改变代码，重新审查，不沿用旧结论。
+
 ## 2. 当前Git与CI基线
 
-- 当前基线：`334d8c324be16a02a15b900356044c93834c0621`
-- 提交标题：`Add cross-machine project handoff guide`
-- 该基线已推送到远端 `origin/main`，交接时以新机器实际 `git rev-parse HEAD` 为准。
+- 当前基线以本机 `git rev-parse HEAD` 与 `git ls-remote origin refs/heads/main` 为准，两者应一致。
+- 用户于 2026-11-20 对远端历史做过脱敏重写；在本机已 fetch 的 `origin/main` 中用 `git merge-base --is-ancestor` 核对，本文档旧版列出的 `334d8c3`、`6ca940d`、`bbcad57`、`7871ded`、`617c5f7` 均不可达，勿再按这些哈希核对；核对时请先 `git fetch origin main`。
+- 提交标题按最新提交核验；下方提交链为历史参考，不是当前 HEAD。
 - 交接文档对应 GitHub Actions：<https://github.com/InkiChang/maibot-deai-filter/actions/runs/[redacted]>
 - Actions 结论：成功。
 - 最近提交链：

@@ -47,6 +47,8 @@ MaiBot 记忆接入边界已核验：官方 MaiBot v1.4.5 依赖插件 SDK v2.23
 
 `[memory_capture]` 使用 MaiBot `chat.receive.before_process` OBSERVE Hook，在白名单 `allowed_targets` 中精确匹配 `session_id`，只接受私聊纯文本；群聊、媒体、过长消息及未列入白名单的会话会被丢弃。消息进入有界、仅驻留内存的后台队列后，调用配置的 MaiBot 模型任务抽取候选；要求输出严格 JSON，并以消息原文精确引句验证。候选仅保存为本插件 `MemoryStore` 中的待审记录，不会自动批准、写盘或接入 A-Memorix；卸载或配置热更新时清空队列。启用前请自行核对 MaiBot 会话ID并配置 `model_task_name`、`allowed_targets`，默认 `enabled=false`。
 
+启用还须在私有配置中填写适配器账号 `owner_account_id` 和本人用户 `owner_user_id`，且 `allowed_targets` 必须恰好包含一个对应会话；仅有旧会话白名单不会启动。详见[绑定配置迁移](docs/validation/P1-06_OWNER_BINDING.md#配置迁移)。
+
 此能力仅经过离线 SDK 桩验证，尚未在真实 MaiBot 主机/微信私聊上验收；抽取质量、来源定位稳定性、模型费用与长期运行行为仍需实测。模型输出可能漏检或误分类，待审不可作为可信事实直接使用。
 
 离线验证命令：

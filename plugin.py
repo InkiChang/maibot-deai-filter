@@ -28,6 +28,7 @@ from memory_store import MemoryStore, OwnerScope
 from candidate_viewer import CandidateViewer
 
 SEG_KEYS = ("text", "separator", "quote_previous", "is_correction")
+CAPTURE_STOP_GRACE = 1.0
 
 
 def _as_dict(config: Any) -> dict[str, Any]:
@@ -62,6 +63,10 @@ class DeAiFilterPlugin(MaiBotPlugin):
         super().__init__()
         self._capture_store = MemoryStore(max_items=500)
         self._capture_binding: OwnerBinding | None = None
+        self._capture_generation = 0
+        self._capture_lifecycle = asyncio.Lock()
+        self._retiring_workers: set[asyncio.Task] = set()
+        self._capture_closed = False
         self._capture_queue = None
         self._capture_worker = None
         self._candidate_viewer: CandidateViewer | None = None
@@ -85,13 +90,43 @@ class DeAiFilterPlugin(MaiBotPlugin):
             self._capture_store = MemoryStore(max_items=500)
             self._capture_binding = binding
         task_name = cfg.get("model_task_name", "")
+        if self._retiring_workers:
+            self._warn_capture("previous capture task has not exited; capture stays disabled")
+            return
         if binding is None or not isinstance(task_name, str) or not task_name.strip():
             return
-        self._capture_queue = MemoryCaptureQueue(
-            self._capture_store, self._extract_memory_candidates,
+        if self._capture_worker is not None:  # idempotent: never strand a second worker
+            self._revoke_capture_worker()
+        generation = self._capture_generation
+
+        def authorized() -> bool:
+            current = self._capture_config()
+            return (generation == self._capture_generation and current.get("enabled") is True
+                    and OwnerBinding.from_config(current) == binding
+                    and current.get("model_task_name") == task_name)
+
+        async def extract(text: str) -> str | None:
+            if not authorized():
+                return None
+            result = await self._extract_memory_candidates(text, task_name)
+            return result if authorized() else None
+
+        queue = MemoryCaptureQueue(
+            self._capture_store, extract,
             max_queue=cfg.get("max_queue", 32),
         )
-        self._capture_worker = asyncio.create_task(self._run_capture_worker())
+        self._capture_queue = queue
+        worker = asyncio.create_task(self._run_capture_worker(queue))
+        worker.add_done_callback(lambda task, q=queue: self._retired(task, q))
+        self._capture_worker = worker
+
+    def _warn_capture(self, message: str) -> None:
+        logger = getattr(getattr(self, "ctx", None), "logger", None)
+        if logger is not None:
+            try:
+                logger.warning("memory_capture: %s", message)
+            except Exception:
+                pass
 
     def _viewer_config(self) -> dict[str, Any]:
         getter = getattr(self, "get_plugin_config_data", None)
@@ -138,8 +173,7 @@ class DeAiFilterPlugin(MaiBotPlugin):
         if viewer is not None:
             await viewer.stop()
 
-    async def _extract_memory_candidates(self, source_text: str) -> str | None:
-        cfg = self._capture_config()
+    async def _extract_memory_candidates(self, source_text: str, task_name: str) -> str | None:
         prompt = [
             {"role": "system", "content": (
                 "从用户私聊文本中提取稳定的用户事实、话题、承诺或未完成事项。"
@@ -151,30 +185,41 @@ class DeAiFilterPlugin(MaiBotPlugin):
             {"role": "user", "content": source_text},
         ]
         result = await self.ctx.llm.generate(
-            prompt=prompt, task_name=cfg["model_task_name"], temperature=0,
+            prompt=prompt, task_name=task_name, temperature=0,
         )
         if not isinstance(result, dict) or result.get("success") is not True:
             return None
         response = result.get("response")
         return response if isinstance(response, str) else None
 
-    async def _run_capture_worker(self) -> None:
-        queue = self._capture_queue
-        while queue is not None:
+    async def _run_capture_worker(self, queue: MemoryCaptureQueue) -> None:
+        while self._capture_queue is queue:
             await queue.process_one()
 
-    async def _stop_capture_worker(self) -> None:
+    def _retired(self, task: asyncio.Task, queue: MemoryCaptureQueue | None = None) -> None:
+        self._retiring_workers.discard(task)
+        if task.cancelled():
+            return
+        exc = task.exception()  # always retrieve; never publish message text
+        if exc is not None:
+            self._warn_capture("capture worker exited unexpectedly: " + type(exc).__name__)
+        if queue is not None and self._capture_queue is queue:
+            # Worker died without a revoke: drop the orphan so the hook stops enqueueing.
+            self._capture_queue = None
+            self._capture_worker = None
+            queue.clear()
+
+    def _revoke_capture_worker(self) -> asyncio.Task | None:
+        self._capture_generation += 1
         worker, queue = self._capture_worker, self._capture_queue
         self._capture_worker = None
         self._capture_queue = None
-        if worker is not None:
-            worker.cancel()
-            try:
-                await worker
-            except asyncio.CancelledError:
-                pass
         if queue is not None:
             queue.clear()
+        if worker is not None:
+            self._retiring_workers.add(worker)
+            worker.cancel()
+        return worker
 
     @HookHandler(
         "chat.receive.before_process",
@@ -201,8 +246,11 @@ class DeAiFilterPlugin(MaiBotPlugin):
         queue.enqueue(scope, message_id, text)
 
     async def on_load(self) -> None:
-        self._start_capture_worker()
-        await self._start_candidate_viewer()
+        async with self._capture_lifecycle:
+            self._capture_closed = False
+            self._capture_generation += 1
+            self._start_capture_worker()
+            await self._start_candidate_viewer()
         logger = getattr(getattr(self, "ctx", None), "logger", None)
         if logger is not None:
             try:
@@ -212,19 +260,37 @@ class DeAiFilterPlugin(MaiBotPlugin):
         return None
 
     async def on_unload(self) -> None:
-        try:
-            await self._stop_candidate_viewer()
-        finally:
-            await self._stop_capture_worker()
+        # Closing inside the lifecycle lock makes unload/load ordering total:
+        # either load finishes and unload revokes its worker, or unload closes first.
+        async with self._capture_lifecycle:
+            self._capture_closed = True
+        await self._change_capture(restart=False)
+        pending = set(self._retiring_workers)
+        if pending:  # bounded: never block unload on cancellation-resistant code
+            await asyncio.wait(pending, timeout=CAPTURE_STOP_GRACE)
 
     async def on_config_update(self, scope: str, config_data: dict, version: str) -> None:
         del config_data, version
-        if scope != "self":
-            return
-        await self._stop_candidate_viewer()
-        await self._stop_capture_worker()
-        self._start_capture_worker()
-        await self._start_candidate_viewer()
+        if scope == "self":
+            await self._change_capture(restart=True)
+
+    async def _change_capture(self, *, restart: bool) -> None:
+        worker = self._revoke_capture_worker()  # invalidate before the first await
+        generation = self._capture_generation
+        async with self._capture_lifecycle:
+            try:
+                await self._stop_candidate_viewer()
+            finally:
+                if worker is not None:
+                    # wait_for would wait for cancellation-resistant code. Stay
+                    # disabled until the retired task exits and config is reapplied.
+                    # Do not drop tasks here: _retired owns removal and exception retrieval.
+                    await asyncio.wait({worker}, timeout=CAPTURE_STOP_GRACE)
+            if generation != self._capture_generation:
+                return
+            if restart and not self._capture_closed:
+                self._start_capture_worker()
+                await self._start_candidate_viewer()
 
     def _options(self) -> DeAiOptions:
         data: dict[str, Any] = {}
