@@ -42,3 +42,6 @@ Thumbs.db
 /nas_*.py
 /docs/nas_viewer_acceptance.md
 /docs/wechat_private_capture_acceptance.md
+
+# Local cross-machine review handoff (contains host-specific paths)
+docs/HANDOFF_CODE_REVIEW.md

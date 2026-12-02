@@ -90,13 +90,16 @@ class DeAiFilterPlugin(MaiBotPlugin):
             self._capture_store = MemoryStore(max_items=500)
             self._capture_binding = binding
         task_name = cfg.get("model_task_name", "")
+        # Revoke BEFORE consulting the retiring set: the current worker is not in it
+        # yet, so checking first would let a cancellation-resistant task keep running
+        # while a replacement starts a second concurrent model call.
+        if self._capture_worker is not None:
+            self._revoke_capture_worker()
         if self._retiring_workers:
             self._warn_capture("previous capture task has not exited; capture stays disabled")
             return
         if binding is None or not isinstance(task_name, str) or not task_name.strip():
             return
-        if self._capture_worker is not None:  # idempotent: never strand a second worker
-            self._revoke_capture_worker()
         generation = self._capture_generation
 
         def authorized() -> bool:
@@ -249,6 +252,16 @@ class DeAiFilterPlugin(MaiBotPlugin):
         async with self._capture_lifecycle:
             self._capture_closed = False
             self._capture_generation += 1
+            # Repeated load goes through the same revoke-then-wait path as a config
+            # update: a cancellation-resistant worker must exit (bounded) before a
+            # replacement may start, otherwise two model calls would run at once.
+            retired = self._revoke_capture_worker()
+            generation = self._capture_generation
+            if retired is not None:
+                await asyncio.wait({retired}, timeout=CAPTURE_STOP_GRACE)
+            if generation != self._capture_generation:
+                # A config update or unload superseded this load while we waited.
+                return
             self._start_capture_worker()
             await self._start_candidate_viewer()
         logger = getattr(getattr(self, "ctx", None), "logger", None)

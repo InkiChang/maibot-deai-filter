@@ -248,11 +248,17 @@ class MemoryCapturePluginTests(unittest.IsolatedAsyncioTestCase):
         await inst.on_load()
         try:
             first = inst._capture_worker
+            # The synchronous entry point revokes the current worker; because the
+            # cancelled task has not finished yet, it must NOT start a replacement.
             inst._start_capture_worker()
-            second = inst._capture_worker
-            self.assertIsNot(first, second)
+            self.assertIsNone(inst._capture_worker)
             await asyncio.wait_for(asyncio.gather(first, return_exceptions=True), 1)
             self.assertTrue(first.done())
+            # Once the retired task is gone, a fresh start succeeds again.
+            inst._start_capture_worker()
+            second = inst._capture_worker
+            self.assertIsNotNone(second)
+            self.assertIsNot(first, second)
             self.assertFalse(second.done())
             live = [t for t in asyncio.all_tasks()
                     if getattr(t.get_coro(), '__name__', '') == '_run_capture_worker' and not t.done()]
@@ -337,6 +343,97 @@ class MemoryCapturePluginTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("我喜欢喝茶", joined)  # never log message text
         await inst.capture_private_message(self.message())
         self.assertEqual(inst._capture_store.count(), 0)
+
+    async def test_repeated_load_with_cancellation_resistant_worker_never_overlaps(self):
+        """A worker that swallows CancelledError must not be replaced by a new one."""
+        inst = self.plugin()
+        started, cancelled, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        calls = []
+        async def stubborn(**kwargs):
+            calls.append(kwargs.get('task_name'))
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancelled.set()
+                await release.wait()   # resists cancellation until released
+            return await self.fake_generate(**kwargs)
+        inst.ctx = SimpleNamespace(llm=SimpleNamespace(generate=stubborn))
+        await inst.on_load()
+        old = inst._capture_worker
+        try:
+            await inst.capture_private_message(self.message())
+            await asyncio.wait_for(started.wait(), 1)
+            await asyncio.wait_for(inst.on_load(), 2)      # repeated load
+            await inst.capture_private_message(self.message(message_id='m-2'))
+            await asyncio.sleep(0.05)
+            # Old call still in flight: a second one must not start.
+            self.assertTrue(cancelled.is_set())
+            self.assertEqual(len(calls), 1, f'overlapping model calls: {calls}')
+            self.assertIsNone(inst._capture_queue)
+            self.assertIsNone(inst._capture_worker)
+        finally:
+            release.set()
+            await asyncio.wait_for(old, 1)
+            await inst.on_unload()
+        # Once the retired worker is gone the guard clears and capture can resume.
+        await inst.on_load()
+        try:
+            self.assertIsNotNone(inst._capture_worker)
+        finally:
+            await inst.on_unload()
+
+    async def test_load_holding_lock_then_concurrent_update_keeps_capture_alive(self):
+        """A config update that lands while on_load is waiting must not be undone."""
+        inst = self.plugin()
+        inst.ctx = SimpleNamespace(llm=SimpleNamespace(generate=self.fake_generate))
+        await inst.on_load()
+        first = inst._capture_worker
+        # Hold the load's revoke/await window long enough for an update to slip in.
+        with patch.object(test_plugin.mod, 'CAPTURE_STOP_GRACE', 0.3):
+            load = asyncio.create_task(inst.on_load())
+            await asyncio.sleep(0)
+            update = asyncio.create_task(inst.on_config_update('self', {}, 'v2'))
+            await asyncio.wait_for(asyncio.gather(load, update), 3)
+        try:
+            self.assertIsNotNone(inst._capture_worker, 'capture silently disabled')
+            self.assertFalse(inst._capture_closed)
+            live = [t for t in asyncio.all_tasks()
+                    if getattr(t.get_coro(), '__name__', '') == '_run_capture_worker' and not t.done()]
+            self.assertEqual(live, [inst._capture_worker])
+            await inst.capture_private_message(self.message())
+            self.assertFalse(inst._capture_queue.queue.empty())
+        finally:
+            await asyncio.gather(first, return_exceptions=True)
+            await inst.on_unload()
+
+    async def test_load_abandons_start_when_generation_moves_during_wait(self):
+        """Generation recheck is reachable: `_change_capture` bumps it outside the lock.
+
+        While `on_load` is parked inside `asyncio.wait`, a config update runs
+        `_revoke_capture_worker()` before taking the lifecycle lock, which increments
+        the generation. The load must then skip starting a worker, otherwise it would
+        create one that the update immediately revokes, leaving capture disabled.
+        """
+        inst = self.plugin()
+        await inst.on_load()
+        original_wait = asyncio.wait
+        bumped = []
+        async def wait_observing_generation(tasks, timeout=None):
+            # Exactly the window where an update bumps the generation without the lock.
+            bumped.append(inst._capture_generation)
+            inst._capture_generation += 1          # stands in for the concurrent update
+            return await original_wait(tasks, timeout=timeout)
+        asyncio.wait = wait_observing_generation
+        try:
+            await asyncio.wait_for(inst.on_load(), 3)
+        finally:
+            asyncio.wait = original_wait
+        try:
+            self.assertEqual(len(bumped), 1, 'load never reached the wait window')
+            self.assertIsNone(inst._capture_worker, 'load overrode the newer generation')
+        finally:
+            await inst.on_unload()
 
 if __name__ == "__main__":
     unittest.main()
