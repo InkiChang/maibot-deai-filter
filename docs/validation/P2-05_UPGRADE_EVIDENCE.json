@@ -1,0 +1,196 @@
+{
+  "schema": "p2-05-upgrade-evidence/v1",
+  "date": "2026-12-03",
+  "from_image": "sengokucola/maibot:v1.4.5",
+  "to_image": "sengokucola/maibot:v1.4.9",
+  "note": "P1-04 (6 files) and P1-05 (4 files) pinned-source comparison. Hashes are SHA-256 prefixes (16 hex). 'changed' entries were additionally diffed for P1-relevant symbols.",
+  "sdk_version": {
+    "v1.4.5": "2.23.0",
+    "v1.4.9": "2.23.0",
+    "source": "importlib.metadata.version('maibot-plugin-sdk') inside each image AND in the running container"
+  },
+  "pinned_files": {
+    "src/maisaka/builtin_tool/context.py": {
+      "v1.4.5": "80645bc18f158167",
+      "v1.4.9": "80645bc18f158167",
+      "verdict": "same",
+      "used_by": "P1-04"
+    },
+    "src/chat/utils/utils.py": {
+      "v1.4.5": "2c014b628cb13f9a",
+      "v1.4.9": "2c014b628cb13f9a",
+      "verdict": "same",
+      "used_by": "P1-04"
+    },
+    "src/plugin_runtime/host/hook_dispatcher.py": {
+      "v1.4.5": "f2915286d7a5fa1f",
+      "v1.4.9": "f2915286d7a5fa1f",
+      "verdict": "same",
+      "used_by": "P1-04 + P1-05"
+    },
+    "src/plugin_runtime/host/component_registry.py": {
+      "v1.4.5": "682cfa60a6ecb102",
+      "v1.4.9": "682cfa60a6ecb102",
+      "verdict": "same",
+      "used_by": "P1-04"
+    },
+    "src/plugin_runtime/host/hook_spec_registry.py": {
+      "v1.4.5": "4471369de6a4773d",
+      "v1.4.9": "4471369de6a4773d",
+      "verdict": "same",
+      "used_by": "P1-04"
+    },
+    "src/maisaka/chat_loop_service.py": {
+      "v1.4.5": "95fac04fc042e7be",
+      "v1.4.9": "3d5d9ade1398a275",
+      "verdict": "changed",
+      "used_by": "P1-04 + P1-05"
+    },
+    "src/chat/replyer/maisaka_generator_base.py": {
+      "v1.4.5": "c5b068afa59cf9ab",
+      "v1.4.9": "9a8c9352f4302774",
+      "verdict": "changed",
+      "used_by": "P1-05"
+    },
+    "src/maisaka/builtin_tool/reply.py": {
+      "v1.4.5": "99def94149084673",
+      "v1.4.9": "c08799877e95b471",
+      "verdict": "changed",
+      "used_by": "P1-05"
+    }
+  },
+  "changed_file_diff_stats": {
+    "src/maisaka/chat_loop_service.py": {
+      "diff_lines": 177,
+      "searched": [
+        "after_split",
+        "transform_reply",
+        "merge",
+        "segment"
+      ],
+      "hits": [],
+      "covers": "P1-04 (HookSpec definition site)"
+    },
+    "src/chat/replyer/maisaka_generator_base.py": {
+      "diff_lines": 382,
+      "searched": [
+        "before_request",
+        "before_model_request",
+        "after_response"
+      ],
+      "hits": [],
+      "symbols_still_present_in_v1.4.9": {
+        "BaseMaisakaReplyGenerator": 2,
+        "generate_reply_with_context": 1,
+        "_get_runtime_manager": 4,
+        "_resolve_prompt_profile": 6,
+        "_resolve_enable_visual_message": 2,
+        "_build_generation_messages": 2,
+        "plugin_aborted": 3,
+        "hook_abort": 6
+      },
+      "covers": "P1-05 (replyer hook call site)"
+    },
+    "src/maisaka/builtin_tool/reply.py": {
+      "diff_lines": 87,
+      "searched": [
+        "hook_abort",
+        "_build_reply_failure",
+        "plugin_aborted"
+      ],
+      "hits": [],
+      "covers": "P1-05 (failure receipt path)"
+    }
+  },
+  "hook_call_sites": {
+    "maisaka.replyer.before_request": {
+      "v1.4.5": {
+        "function": "generate_reply_with_context",
+        "invocations": 1
+      },
+      "v1.4.9": {
+        "function": "generate_reply_with_context",
+        "invocations": 1
+      },
+      "kwargs": [
+        "attempt",
+        "extra_prompt",
+        "match_text",
+        "max_retries",
+        "model_name",
+        "reply_message_id",
+        "reply_reason",
+        "reply_tool_args",
+        "request_type",
+        "retry_count",
+        "selected_expression_ids",
+        "session_id",
+        "task_name"
+      ],
+      "kwargs_identical": true
+    }
+  },
+  "runtime_hook_spec": {
+    "name": "maisaka.reply.after_split",
+    "allow_abort": false,
+    "allow_kwargs_mutation": true,
+    "default_timeout_ms": 3000,
+    "required": [
+      "segments",
+      "session_id",
+      "enable_chinese_typo"
+    ],
+    "segment_fields": [
+      "is_correction",
+      "quote_previous",
+      "separator",
+      "text"
+    ],
+    "segment_required": [
+      "text",
+      "separator",
+      "quote_previous",
+      "is_correction"
+    ],
+    "source": "parsed inside the running v1.4.9 container via HookSpecRegistry",
+    "note": "Superset view is runtime_hook_specs_all; this entry is retained because P1-04 spells out the segment schema."
+  },
+  "limitations": [
+    "P1-04 / P1-05 fixtures were NOT re-executed on v1.4.9; their first assertion is a hard hash check that now fails on the changed files.",
+    "Symbol-hit checks (grep) are coarse; absence of a keyword is not proof that behaviour is unchanged.",
+    "Only 3 of 13 deployed plugin modules had their hash spot-checked."
+  ],
+  "runtime_hook_specs_all": {
+    "note": "All four hook specs parsed inside the running v1.4.9 container.",
+    "maisaka.reply.after_split": {
+      "allow_abort": false,
+      "allow_blocking": true,
+      "allow_kwargs_mutation": true,
+      "default_timeout_ms": 3000
+    },
+    "maisaka.replyer.before_request": {
+      "allow_abort": true,
+      "allow_blocking": true,
+      "allow_kwargs_mutation": true,
+      "default_timeout_ms": 6000
+    },
+    "maisaka.replyer.before_model_request": {
+      "allow_abort": true,
+      "allow_blocking": true,
+      "allow_kwargs_mutation": true,
+      "default_timeout_ms": 6000
+    },
+    "maisaka.replyer.after_response": {
+      "allow_abort": true,
+      "allow_blocking": true,
+      "allow_kwargs_mutation": true,
+      "default_timeout_ms": 6000
+    },
+    "matches_p1_05_record": {
+      "before_request": "abort=True blocking=True timeout=6000",
+      "before_model_request": "abort=True blocking=True timeout=6000"
+    },
+    "matches_p1_05_record_note": "Only the two hooks P1-05 actually exercised are compared to its recorded values; after_response was parsed for completeness only."
+  },
+  "reproducibility": "Image tags are mutable and digests are deliberately not recorded (repo convention). These hashes can only be re-verified against the same image build; they are not infinitely reproducible."
+}
