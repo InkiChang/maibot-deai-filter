@@ -45,3 +45,4 @@ Thumbs.db
 
 # Local cross-machine review handoff (contains host-specific paths)
 docs/HANDOFF_CODE_REVIEW.md
+docs/HANDOFF_REVIEW_BACKLOG.md

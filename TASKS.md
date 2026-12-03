@@ -10,6 +10,7 @@
 - 勾选时在对应条目追加验证证据（测试名、版本、日期或脱敏日志位置）。
 - 阻塞事项写明待验证的 MaiBot/SDK 版本、接口或外部条件；不以猜测关闭。
 - **每个节点推送前必须做代码审查。** 审查最终待推送差异；发现问题先修复、补测并复审。未完成审查、问题未修复或复审未通过时，不推送。测试和 CI 通过不能替代审查。详见[交接规则](docs/HANDOFF_NEXT_AGENT.md#节点推送门槛)。
+- **补审记录（2026-12-03）**：`30268c3`、`7290929` 推送时均未取得最终通过结论，已由独立会话补审，两个提交结论为通过。详见[补审记录](docs/validation/REVIEW_BACKLOG_2026-12-03.md)。
 
 ## P0 — 仓库与工程基线
 - [x] **P0-01** 保留 MaiBot 插件入口文件和根配置清单。
@@ -20,7 +21,7 @@
 - [x] **P0-06** 全面核对 Markdown 相对链接、示例路径、manifest、配置和 README 一致性（本轮仓库内 Markdown 相对链接零失效；manifest/配置/项目元数据均可解析）。
 - [x] **P0-07** 对拟纳入 Git 的源码做本地静态敏感信息检查：未发现常见密钥赋值、私有 IP、本机用户目录或私钥标记；测试中的 `RESPONSE_SECRET_MARKER` 是断言“不回显响应内容”的固定哨兵值，不是凭据。部署/会话笔记在仓库外；本项不等价于平台秘密扫描告警审查，GitHub 告警状态尚未通过 API 核实。
 - [x] **P0-08** 初始化本地 Git `main`，审查跟踪/忽略文件并验证 `git diff --check`；显式配置 setuptools 发行白名单，构建 sdist/wheel 并检查插件根文件、排除 NAS 本机材料。`test_distribution` 2项通过；完整 unittest 135项通过、11项跳过；GitHub Actions Tests #3（`80ba98f`）成功。
-- [x] **P0-09** 用户确认使用邮箱 `cheng88916@qq.com`；首提交作者为 InkiChang，首个提交已创建并推送。当前 HEAD `80ba98f`，提交身份可由 `git log` 核验。
+- [x] **P0-09** 用户确认使用邮箱 `cheng88916@qq.com`；首提交作者为 InkiChang，首个提交已创建并推送。当前 HEAD 以 `git rev-parse HEAD` 为准（不在此写死，避免过期）。
 - [x] **P0-10** 已创建并核实公开远程仓库 `InkiChang/maibot-deai-filter`，描述已设置，默认分支为 `main`；2026-11-19 设置并回读 Topics：`maibot`、`python`、`text-processing`、`chatbot`、`ai`。
 - [x] **P0-11** GitHub Actions `Tests #3` 已于 2026-11-19 在公开仓库对提交 `80ba98f` 成功完成（`offline-tests` job）；覆盖发行构建、包结构检查与离线测试套件。
 
